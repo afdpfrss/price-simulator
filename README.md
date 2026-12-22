@@ -25,7 +25,7 @@
 | レスポンシブ / アクセシビリティ | スマホ優先、タップしやすい大きさ、`role="radio"`・ラベル付きボタン・フォーカス表示 |
 | GitHub Actions | テスト → ビルド → GitHub Pages への自動公開(`.github/workflows/deploy.yml`) |
 | CSS アニメーション / IntersectionObserver | 金額のなめらかな数字アニメーション、スクロールでのフェードイン、写真の視差(パララックス)、内訳の開閉。`prefers-reduced-motion` では動きを止める |
-| 写真の最適化 | WebP 変換・リサイズ(1枚あたり約25〜160KB)。Lighthouse はスマホ・PC とも Performance 100 |
+| 写真の最適化 | WebP 変換・リサイズ(1枚あたり約25〜160KB)。Lighthouse(公開 URL、2026-12-22): スマホ・PC とも Performance 100・SEO 100、Accessibility 96、Best Practices 96〜100 |
 | iframe 埋め込み対応 | `?embed=1` でヘッダー・写真等を出さず(写真は読み込まない)、親ページへ高さを通知 |
 
 ## 機能一覧
