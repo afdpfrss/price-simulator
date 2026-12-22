@@ -18,6 +18,50 @@ import {
   type SizeId,
 } from "@/lib/pricing";
 
+function useReducedMotion() {
+  const [r, setR] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setR(m.matches);
+    const f = () => setR(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return r;
+}
+
+/** 金額が変わるとき、数字をなめらかに動かす(動きを減らす設定のときは即時) */
+function AnimatedYen({ value, className, testId }: { value: number; className?: string; testId?: string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    if (reduced) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / 500);
+      const e = 1 - Math.pow(1 - k, 3);
+      const v = Math.round(a + (value - a) * e);
+      from.current = v;
+      setShown(v);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, reduced]);
+  return (
+    <span className={className} data-testid={testId} data-value={value}>
+      {yen(shown)}
+    </span>
+  );
+}
+
 const initial: Input = { size: "1ldk", plan: "standard", frequency: "once", options: {}, firstCoupon: true };
 
 function Choice<T extends string>(props: {
@@ -27,7 +71,7 @@ function Choice<T extends string>(props: {
   onChange: (id: T) => void;
 }) {
   return (
-    <fieldset className="card">
+    <fieldset className="card reveal">
       <legend>{props.legend}</legend>
       <div className="choices" role="radiogroup">
         {props.items.map((it) => (
@@ -39,6 +83,7 @@ function Choice<T extends string>(props: {
             className={"choice" + (props.value === it.id ? " on" : "")}
             onClick={() => props.onChange(it.id)}
           >
+            <span className="choice-check" aria-hidden="true">✓</span>
             <span className="choice-label">{it.label}</span>
             {it.hint && <span className="choice-hint">{it.hint}</span>}
           </button>
@@ -51,6 +96,7 @@ function Choice<T extends string>(props: {
 export default function Simulator() {
   const [input, setInput] = useState<Input>(initial);
   const [embed, setEmbed] = useState(false);
+  const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -68,6 +114,52 @@ export default function Simulator() {
     return () => ro.disconnect();
   }, [embed]);
 
+  // スクロールに合わせたフェードイン(IntersectionObserver)と、写真の視差(パララックス)
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const els = Array.from(root.querySelectorAll<HTMLElement>(".reveal"));
+    if (reduced || embed || !("IntersectionObserver" in window)) {
+      els.forEach((e) => e.classList.add("in"));
+      return;
+    }
+    root.classList.add("js-reveal");
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((en) => {
+          if (en.isIntersecting) {
+            en.target.classList.add("in");
+            io.unobserve(en.target);
+          }
+        }),
+      { rootMargin: "0px 0px -8% 0px", threshold: 0.05 },
+    );
+    els.forEach((e) => io.observe(e));
+    const par = Array.from(root.querySelectorAll<HTMLElement>("[data-parallax]"));
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const vh = window.innerHeight;
+        par.forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.bottom < -100 || r.top > vh + 100) return;
+          const c = r.top + r.height / 2 - vh / 2;
+          el.style.setProperty("--py", `${(-c * 0.12).toFixed(1)}px`);
+        });
+      });
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      io.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [embed]);
+
   const result = useMemo(() => calculate(input), [input]);
   const all = useMemo(() => compareAll(input), [input]);
   const best = cheapest(all);
@@ -78,14 +170,22 @@ export default function Simulator() {
   return (
     <div ref={rootRef} className={"app" + (embed ? " embed" : "")}>
       {!embed && (
-        <header className="hero">
-          <p className="badge">ポートフォリオ見本・架空のサービスです</p>
-          <h1>ミズイロ清掃 料金シミュレーター</h1>
-          <p>条件をタップで切り替えると、料金と特典がその場で変わります。</p>
+        <header className="hero" data-parallax>
+          <div className="photo hero-photo" aria-hidden="true" />
+          <div className="hero-inner">
+            <p className="badge">ポートフォリオ見本・架空のサービスです</p>
+            <h1>
+              すっきり、
+              <br />
+              いくらか分かる。
+            </h1>
+            <p className="hero-sub">ミズイロ清掃の料金シミュレーター。選ぶだけで、料金と特典がその場で変わります。</p>
+            <a className="hero-link" href="#start">見積もりをはじめる</a>
+          </div>
         </header>
       )}
 
-      <main className="layout">
+      <main className="layout" id="start">
         <section className="inputs" aria-label="条件の入力">
           <Choice<SizeId>
             legend="1. お部屋の広さ"
@@ -93,16 +193,41 @@ export default function Simulator() {
             items={(Object.keys(SIZES) as SizeId[]).map((id) => ({ id, label: SIZES[id].label, hint: SIZES[id].hint }))}
             onChange={(size) => setInput((p) => ({ ...p, size }))}
           />
-          <Choice<PlanId>
-            legend="2. プラン"
-            value={input.plan}
-            items={(Object.keys(PLANS) as PlanId[]).map((id) => ({
-              id,
-              label: PLANS[id].label,
-              hint: PLANS[id].includes.length + "か所",
-            }))}
-            onChange={(plan) => setInput((p) => ({ ...p, plan }))}
-          />
+          <fieldset className="card reveal">
+            <legend>2. プラン</legend>
+            <div className="plans" role="radiogroup">
+              {(Object.keys(PLANS) as PlanId[]).map((id) => {
+                const r = all.find((x) => x.plan === id)!;
+                const on = input.plan === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={"plan" + (on ? " on" : "")}
+                    onClick={() => setInput((p) => ({ ...p, plan: id }))}
+                  >
+                    <span className={"photo plan-photo ph-" + id} aria-hidden="true" />
+                    {id === best && <span className="tag">最安</span>}
+                    <span className="plan-body">
+                      <span className="plan-name">{PLANS[id].label}</span>
+                      <AnimatedYen value={r.total} className="plan-price" />
+                      <span className="plan-diff">
+                        {r.total === all.find((x) => x.plan === best)!.total
+                          ? "いちばん手頃"
+                          : `最安より +${yen(r.total - all.find((x) => x.plan === best)!.total)}`}
+                      </span>
+                      <span className="plan-list">{PLANS[id].includes.join("・")}</span>
+                      {r.perks.map((pk) => (
+                        <span key={pk} className="plan-perk">{pk}</span>
+                      ))}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
           <Choice<FrequencyId>
             legend="3. ご利用の頻度"
             value={input.frequency}
@@ -113,7 +238,7 @@ export default function Simulator() {
             }))}
             onChange={(frequency) => setInput((p) => ({ ...p, frequency }))}
           />
-          <fieldset className="card">
+          <fieldset className="card reveal">
             <legend>4. オプション(3種以上で10%引き)</legend>
             <ul className="options">
               {(Object.keys(OPTIONS) as OptionId[]).map((id) => {
@@ -142,7 +267,7 @@ export default function Simulator() {
               })}
             </ul>
           </fieldset>
-          <label className="card coupon">
+          <label className="card coupon reveal">
             <input
               type="checkbox"
               checked={input.firstCoupon}
@@ -158,7 +283,7 @@ export default function Simulator() {
         <aside className="results" aria-live="polite">
           <section className="card total-card">
             <div className="total-label">お見積もり(税込)</div>
-            <div className="total" data-testid="total">{yen(result.total)}</div>
+            <AnimatedYen className="total" testId="total" value={result.total} />
             {input.frequency !== "once" && <div className="muted">1回あたりの金額です</div>}
             {result.perks.length > 0 && (
               <ul className="perks">
@@ -171,7 +296,12 @@ export default function Simulator() {
           </section>
 
           <section className="card">
-            <h2>内訳</h2>
+            <button type="button" className="fold" aria-expanded={open} aria-controls="breakdown" onClick={() => setOpen((o) => !o)}>
+              <span>内訳を見る</span>
+              <span className="fold-icon" aria-hidden="true">＋</span>
+            </button>
+            <div id="breakdown" className={"fold-body" + (open ? " open" : "")}>
+              <div className="fold-inner">
             <table className="breakdown">
               <tbody>
                 {result.lines.map((l) => (
@@ -202,42 +332,28 @@ export default function Simulator() {
                 </tr>
               </tbody>
             </table>
-          </section>
-
-          <section className="card">
-            <h2>プランを比べる</h2>
-            <p className="muted">いまの広さ・頻度・オプションで3プランを計算しています。</p>
-            <div className="compare">
-              {all.map((r) => (
-                <button
-                  key={r.plan}
-                  type="button"
-                  className={"compare-col" + (r.plan === input.plan ? " on" : "")}
-                  onClick={() => setInput((p) => ({ ...p, plan: r.plan }))}
-                  aria-label={`${PLANS[r.plan].label}プランを選ぶ`}
-                >
-                  {r.plan === best && <span className="tag">最安</span>}
-                  <span className="compare-name">{PLANS[r.plan].label}</span>
-                  <span className="compare-price">{yen(r.total)}</span>
-                  <span className="compare-diff">
-                    {r.total === all.find((x) => x.plan === best)!.total
-                      ? "—"
-                      : `+${yen(r.total - all.find((x) => x.plan === best)!.total)}`}
-                  </span>
-                  <ul>
-                    {PLANS[r.plan].includes.map((i) => (
-                      <li key={i}>{i}</li>
-                    ))}
-                    {r.perks.map((p) => (
-                      <li key={p} className="perk">{p}</li>
-                    ))}
-                  </ul>
-                </button>
-              ))}
+              </div>
             </div>
           </section>
         </aside>
       </main>
+
+      {!embed && (
+        <section className="band" data-parallax aria-label="ハウスクリーニングのイメージ">
+          <div className="photo band-photo" aria-hidden="true" />
+          <p className="reveal">キッチンから窓まわりまで。<br />くらしの「ちょっと大変」を、まるごとおまかせ。</p>
+        </section>
+      )}
+
+      {!embed && (
+        <div className="bar" role="region" aria-label="現在のお見積もり">
+          <div>
+            <small>お見積もり(税込)</small>
+            <AnimatedYen className="bar-total" value={result.total} />
+          </div>
+          <a className="cta" href="#contact">お問い合わせ</a>
+        </div>
+      )}
 
       {!embed && (
         <footer id="contact" className="footer">
