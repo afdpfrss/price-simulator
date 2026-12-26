@@ -70,6 +70,8 @@ h2 { margin: 0 0 8px; font-size: 1rem; }
 .plan-list { font-size: .78rem; color: var(--muted); margin-top: 4px; }
 .plan-perk { font-size: .75rem; color: var(--ok); font-weight: 700; }
 .plan .tag { position: absolute; top: 10px; left: 10px; z-index: 1; background: var(--ok); color: #fff; font-size: .7rem; font-weight: 700; padding: 1px 10px; border-radius: 99px; }
+/* 埋め込み表示は写真がないので、札がプラン名に重ならないよう右上に置く */
+.embed .plan .tag { left: auto; right: 10px; }
 .plan .plan-photo { overflow: hidden; }
 
 .options { list-style: none; margin: 0; padding: 0; }
